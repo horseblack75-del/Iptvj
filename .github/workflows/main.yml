@@ -1,0 +1,57 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Build
+        run: |
+          ls -la
+          shopt -s nullglob nocaseglob
+          html=(*.html); logo=(logo*.png)
+          if [ ${#html[@]} -ne 1 ]; then echo "::error::لازم ملف html واحد بالظبط في الريبو"; exit 1; fi
+          if [ ${#logo[@]} -eq 0 ]; then echo "::error::ملف logo.png مش مرفوع"; exit 1; fi
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+          mkdir -p app/www
+          cp "${html[0]}" app/www/index.html
+          cp "${logo[0]}" app/logo.png
+          cd app
+          npm init -y
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          cat > capacitor.config.json <<'JSON'
+          {"appId":"com.youssef.iptv","appName":"Youssef IPTV","webDir":"www",
+           "server":{"androidScheme":"http","cleartext":true},
+           "android":{"allowMixedContent":true}}
+          JSON
+          npx cap add android
+          res=android/app/src/main/res
+          rm -rf $res/mipmap-anydpi-v26
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            for n in ic_launcher ic_launcher_round ic_launcher_foreground; do
+              convert logo.png -resize ${d#*:}x${d#*:} $res/mipmap-${d%:*}/$n.png
+            done
+          done
+          cat > android/app/src/main/java/com/youssef/iptv/MainActivity.java <<'JAVA'
+          package com.youssef.iptv;
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              getBridge().getWebView().getSettings().setTextZoom(100);
+            }
+          }
+          JAVA
+          mkdir -p ~/.android
+          echo MIIKPgIBAzCCCfQGCSqGSIb3DQEHAaCCCeUEggnhMIIJ3TCCBCIGCSqGSIb3DQEHBqCCBBMwggQPAgEAMIIECAYJKoZIhvcNAQcBMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3DQEFDDAcBAjJIXrUfObT6gICCAAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEJshqjv8lP3goi1um1x+1XOAggOgF9AtmHSaR/XPkcS9+GJdW3Mw1pipJnWBE55dnDay3V3r6rTdy/pUv8PKUCrDqcfZJ/8iYb5xVPagwcIGpDMubs/+LiN2toeQ5O6BuLeH8SCjzi6lKS1gLWjg65DVQbKeaykwddUT2MSR+ZNWsamzg3TPM82B5MMRoqmWP0DSUVzfnLBApUba8dFQO6rXEF7MtpKxhrDkOQze9sZ/TZWKMccvgh/rzeAMgVebwmKbfosEQzJwRh3TechyjOuP3BywB1W0+RrfTPKBpRnn+8V7btesX+6VgKCM7rG+muwLnVS2mSlT/MIPMW75I3dQnfufpeA4E8jt3UJmqWlKUv3FfHSi3WFBtA1quyZLelQ2GiX/FWaTmcwvYIZktZ0xP8bdnWjf6kF0fZh9r6Gg6enBO7QbbGrOaeRtV5OzdSHIWWYf/9td1Xr2eKBzADPyxEzTgwj8zFjQgDXOrkwb9aeKJW0qHzkAqEVFLYyWCcc55SePWl8j6qRpISnBqPmTbtYln26Iw95bv4vkeY5SRRg2OOmaCS3XurxAsuc6mhpqKusjeqpvgpb0nvc5cuXElD2ZY3NoKF60MMKl8jUDwwI66JzstyTcFFxIc35eXhT42trWcrWd+muuVfHehqLeb09o9YrgFnFLpjyOR1xPxAMGt53qw8KAIkccNJDHGefjdtxfQ24cyVwOsgzhR04OnCIsXbx8Z0KjuUSIlAIf58LZgH4vwssS0NfKC4op1NxDhegslwLTEnTzWcpoDH5yi4W6s096VQidj2cUcbj3ZOejb+dnn9H43lGuxbmw/T3jU+BySAskCtTBgPYhXz73WARspKrA0HcFAmc2FuFOYOrCrhyNkRgnxAB4jvz/das0XSLl4tpTgPO7SP4/nfYakhveIuJ+12kv/0VScr/IB5z1nho/EUUTpUqj6t+AcUUQOG0g0UfmQ+q6l27EMiaXyvNhBFnb0Ukjj0KyTU5d7PgLTy1FTb/EOcps2EAts2mRcZdBcZ6x1n7orFGcsLlep+8HQgHynus1Kdc+A765OKQ4vaOK5hrkJKGyGgRxR9lurMylbLVQ2d6HBsLCVA8fdbdHl/VcHL2BzOLYWEHhyS+ZkY6T4i7L+0sSD6GysjFkynpoTOMpny+AhZ2pXL6yiMV0K3y79gsIEdVIKegZ7FeH+ThEghy7JLXJVc8zi+nw4uSA2wrFsfwsX8RbdRDYj/wikdcJrE7n0ZvX+mw7AFnSJTCCBbMGCSqGSIb3DQEHAaCCBaQEggWgMIIFnDCCBZgGCyqGSIb3DQEMCgECoIIFMTCCBS0wVwYJKoZIhvcNAQUNMEowKQYJKoZIhvcNAQUMMBwECITk3mcZgSM7AgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQ45QG4RZZnAyB27/PgRQ31gSCBNAxFSYJM+sK3D4boRS0u/MPw/0mR5bIeWdhtizZEeHK/canoCYihzI91okUPmQDuFOq7ZDWvBp8Eyu2Qawl+ViVyNyYGNVBzSCllckkmKd0N+sGNMceNccB4l2OqCWrHIQxmJsceca5QNQXs3HnhTlxrQGdBq2pzWMVSYPIb4AXb4lA4cslLhHMUxv8W1QsRp47oiHx6AycLVen5iLrfFt18SNDm4vnm/U648i/1m1uSMe5Jle6oz2yLSJoum/76cgOdG7zWWaliLk8Ne45nZo99m8SiSKVkaIMORnFaMgZedgPKsTQbYLY6RUmt0IsYSuPCZfWBpdgHZ530U4JBXrozDcs/B38rSJZSBoLScageubYKd3Qd2OMIdS7UimReMYGj6nRSxI46nzQ/mnqew46S8u8IVlB9HVHehew95bnbC+2Hq35H+dE38n4+F8VtH6NKkGDLPYCwWSPjuWdM2BTs9+rGx272M9OKqQGkofI//h6OhALu4X9QI74QTmvn4xPkcNF6vvb3MnWuXQjRVLsTUvfCP8FYV6vQfZV8M0geaqWLAg5S3wNNI9Qq/1bo3C6HSH8o/fMJZUM9OUHG24TP+03RRtTX0TtkP0VG2183G591w7Sv7NUkWWP5H3JUgn6tmh+vOaeAD8BemxxYRR0BKIrY2qsfrBgrpFM6/zyv++N/aQZ53hNyzhekQO8GRlKKXKzaBEIZ3QX6nzPKBTDoe5uk6CrMkJ7thT7MxIDGPp75Kb421N1Br/A1sznbiU9S/tN6rLnGxPcuRBKyUOxNfu5vDBTqowCP0L2/b+q6qjMLHrz3NLNqyFrhSskwv28CA4XXU128mE/plNmZDEHZhCSIG+S4x+R1quZg0BVTbuLpKF+gDrZLdtIAbaOTSjcC3zJBhZgw/FE0CtNwKANsIGxGvInxS2SHH2rPbc+ZTjbUPSXNLInrV7HkQy2URAOXlLUi4E6j8r1pRebRdXYprG4pHyN2CYGM4ffuqADMah8X9XRsgYNZAXkDoWu6GdDIac3Re+wpk0uFMZwLwQdbazuq/xQkZgh17huNcUEigN7p3hQz3rBbcevffZpEyj5heVz8yGB2gQSQ1c5XwQczN8WcReL6PZdZDFSz5iWLTffNKh9QkZApqK3HpJBJD4aPb/+MeRCT3GsHHsNqscgyisMloUI5kp7YlGrsdREVCuSz2MQhgGqVG4eCd0v+hUBCkyuFn6Klx3qvL1ZykqwhDMJ7PEki+7PI9XY6KvnS2MTgGrXEN7i/2lxCcMoBBEnAq6MP6tfnTvleRBh28Ts5qcqxCMLGMeOf5hvcPAh+8evxCZuGHWJK6Em3kdUVQ/GZ4X/w23MGtUeirTICSmLX+CyToALPkiEqnbCFZwZ86932GXAjQdm3vGVwklzawH1q0ULNQ9ML9WbRC0wYhtvAk+MwJsKyH2kc+YaLQtsKAfSYoGUqprYpBGq+8xFiqT9hfGsvmiILF/DvkgIXAgOAHEscCsEjX1FNCDKMDLsAjmCmM4HuT6FEB5sODZXV155BeykMxGrqO395AqYer+t8R2fenOyEPQSiCfyh2Kr/IsZsF6IOo/vcUUeV4yKQcSXBpNeWHI2XCgBKbZ7kGJqPnW2akpzfAJpdINy5M8tNDFUMCMGCSqGSIb3DQEJFTEWBBRKUQL33StfUXLPnCL1hZV/zsZt6DAtBgkqhkiG9w0BCRQxIB4eAGEAbgBkAHIAbwBpAGQAZABlAGIAdQBnAGsAZQB5MEEwMTANBglghkgBZQMEAgEFAAQgmWxU0h+E3KN1dold1YouBVe6hcVvbcsaQdthuuzITqkECEHzc1HJQf3HAgIIAA== | base64 -d > ~/.android/debug.keystore
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: youssef-iptv-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
